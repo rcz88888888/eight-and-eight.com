@@ -78,12 +78,13 @@ body .topbar .wordmark {
   max-width: calc((100% - 54 * var(--layout-unit)) * 1.36048896);
   margin: 0; flex: none;
   --wordmark-cream-width: 2.72097792px;
+  --wordmark-gold-width: 0.476171136px;
 }
 body .topbar .wordmark-logo { overflow: visible; }
 body .topbar .wordmark-outer {
   fill: var(--metallic-gold);
   stroke: var(--metallic-gold);
-  stroke-width: calc(2 * (var(--wordmark-cream-width) + var(--layout-line)));
+  stroke-width: calc(2 * (var(--wordmark-cream-width) + var(--wordmark-gold-width)));
 }
 body .topbar .wordmark-cream {
   fill: var(--page-cream);
