@@ -70,10 +70,29 @@ body .topbar {
   padding: calc(16 * var(--layout-unit)) 5%;
 }
 body .topbar .wordmark {
-  position: absolute; top: 0; left: 50%; transform: translateX(-50%) scale(1.36048896);
+  /* Keep the previous painted size without scaling the screen-space strokes. */
+  position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
   transform-origin: center;
-  width: var(--layout-wordmark); height: 100%; max-width: calc(100% - 54 * var(--layout-unit));
+  width: calc(var(--layout-wordmark) * 1.36048896);
+  height: 136.048896%;
+  max-width: calc((100% - 54 * var(--layout-unit)) * 1.36048896);
   margin: 0; flex: none;
+  --wordmark-cream-width: 1.36048896px;
+}
+body .topbar .wordmark-logo { overflow: visible; }
+body .topbar .wordmark-outer {
+  fill: var(--metallic-gold);
+  stroke: var(--metallic-gold);
+  stroke-width: calc(2 * (var(--wordmark-cream-width) + var(--layout-line)));
+}
+body .topbar .wordmark-cream {
+  fill: var(--page-cream);
+  stroke: var(--page-cream);
+  stroke-width: calc(2 * var(--wordmark-cream-width));
+}
+body .topbar .wordmark-ink {
+  fill: var(--banner-logo-metal);
+  stroke: none;
 }
 body .topbar .menu-toggle {
   display: block; position: absolute; right: 5%; top: 50% !important;
