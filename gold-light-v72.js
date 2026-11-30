@@ -58,6 +58,8 @@
   const borderSides = ['Top', 'Right', 'Bottom', 'Left'];
   const nav = document.querySelector('.site-nav');
   const header = document.querySelector('.topbar');
+  const bannerBlur = header?.querySelector('.banner-blur');
+  const bannerWordmark = header?.querySelector('.wordmark-logo');
   const lastPaint = new WeakMap();
   function paint(element, name, value) {
     let previous = lastPaint.get(element);
@@ -78,6 +80,22 @@
         element.style.setProperty('background-color', color, 'important');
     }
   }
+  function clearBackdropBehindWordmark() {
+    if (!bannerBlur || !bannerWordmark) return;
+    const surface = bannerBlur.getBoundingClientRect();
+    const logo = bannerWordmark.getBoundingClientRect();
+    if (!(surface.width > 0 && surface.height > 0 && logo.width > 0 && logo.height > 0)) return;
+    const left = Math.max(0, Math.min(surface.width, logo.left - surface.left));
+    const right = Math.max(left, Math.min(surface.width, logo.right - surface.left));
+    const top = Math.max(0, Math.min(surface.height, logo.top - surface.top));
+    const bottom = Math.max(top, Math.min(surface.height, logo.bottom - surface.top));
+    // Keep the existing banner blur outside the logo. Inside its viewport,
+    // show the live wallpaper, field lines, rain, rings and original logos.
+    // This clips only the blur output; it never moves or duplicates the scene.
+    const outline = `polygon(evenodd, 0px 0px, ${surface.width}px 0px, ${surface.width}px ${surface.height}px, 0px ${surface.height}px, 0px 0px, ${left}px ${top}px, ${left}px ${bottom}px, ${right}px ${bottom}px, ${right}px ${top}px, ${left}px ${top}px)`;
+    paint(bannerBlur, '-webkit-clip-path', outline);
+    paint(bannerBlur, 'clip-path', outline);
+  }
   function cacheGeometry() {
     const head = header?.getBoundingClientRect();
     const menuOpen = header?.classList.contains('menu-expanded');
@@ -91,6 +109,7 @@
       const cut = Math.max(head?.bottom || 0, menuBox?.bottom || 0);
       paint(contentLayer, '--content-cut', `${Math.max(0, cut)}px`);
     }
+    clearBackdropBehindWordmark();
   }
   function measureBannerFieldLines() {
     if (!bannerFieldLines) return;
