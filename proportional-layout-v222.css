@@ -77,7 +77,7 @@ body .topbar .wordmark {
   height: 136.048896%;
   max-width: calc((100% - 54 * var(--layout-unit)) * 1.36048896);
   margin: 0; flex: none;
-  --wordmark-cream-width: 1.36048896px;
+  --wordmark-cream-width: 4.08146688px;
 }
 body .topbar .wordmark-logo { overflow: visible; }
 body .topbar .wordmark-outer {
