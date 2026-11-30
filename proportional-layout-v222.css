@@ -77,8 +77,8 @@ body .topbar .wordmark {
   height: 136.048896%;
   max-width: calc((100% - 54 * var(--layout-unit)) * 1.36048896);
   margin: 0; flex: none;
-  --wordmark-cream-width: 0.2176782336px;
-  --wordmark-cream-fade-width: 2.5032996864px;
+  --wordmark-cream-width: 5.44195584px;
+  --wordmark-cream-fade-width: 2.72097792px;
 }
 body .topbar .wordmark,
 body .topbar .wordmark-logo {
@@ -87,8 +87,8 @@ body .topbar .wordmark-logo {
   backdrop-filter: none !important;
 }
 body .topbar .wordmark-logo { overflow: visible; }
-/* Keep only the innermost 8% cream core opaque. The remaining outer
-   92% fades to real transparency over the live wallpaper/canvas/field lines.
+/* Triple the complete cream border width. The inner two thirds stay opaque;
+   only the outer third fades to real transparency over the live wallpaper/canvas/field lines.
    Narrow vector strokes avoid blurring the letters or the background. */
 body .topbar .wordmark-fade-layer {
   fill: none;
