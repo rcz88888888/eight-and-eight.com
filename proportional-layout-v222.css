@@ -70,43 +70,10 @@ body .topbar {
   padding: calc(16 * var(--layout-unit)) 5%;
 }
 body .topbar .wordmark {
-  /* Keep the previous painted size without scaling the screen-space strokes. */
-  position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+  position: absolute; top: 0; left: 50%; transform: translateX(-50%) scale(1.36048896);
   transform-origin: center;
-  width: calc(var(--layout-wordmark) * 1.36048896);
-  height: 136.048896%;
-  max-width: calc((100% - 54 * var(--layout-unit)) * 1.36048896);
+  width: var(--layout-wordmark); height: 100%; max-width: calc(100% - 54 * var(--layout-unit));
   margin: 0; flex: none;
-  --wordmark-cream-width: 5.44195584px;
-  --wordmark-cream-fade-width: 2.72097792px;
-}
-body .topbar .wordmark,
-body .topbar .wordmark-logo {
-  background: transparent !important;
-  -webkit-backdrop-filter: none !important;
-  backdrop-filter: none !important;
-}
-body .topbar .wordmark-logo { overflow: visible; }
-/* Triple the complete cream border width. The inner two thirds stay opaque;
-   only the outer third fades to real transparency over the live wallpaper/canvas/field lines.
-   Narrow vector strokes avoid blurring the letters or the background. */
-body .topbar .wordmark-fade-layer {
-  fill: none;
-  stroke: #fff;
-  stroke-width: calc(2 * (var(--wordmark-cream-width) + var(--wordmark-cream-fade-width) * var(--wordmark-fade-step)));
-}
-body .topbar .wordmark-cream-mask-core {
-  fill: #fff;
-  stroke: #fff;
-  stroke-width: calc(2 * var(--wordmark-cream-width));
-}
-body .topbar .wordmark-cream {
-  fill: var(--page-cream);
-  stroke: none;
-}
-body .topbar .wordmark-ink {
-  fill: var(--banner-logo-metal);
-  stroke: none;
 }
 body .topbar .menu-toggle {
   display: block; position: absolute; right: 5%; top: 50% !important;
