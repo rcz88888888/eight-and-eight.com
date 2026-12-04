@@ -654,3 +654,35 @@ body .gold-text-light {
   transform: scale(1.08);
   transform-origin: center;
 }
+
+/* All eight main contours share a foreground plane above the timecode canvas.
+   Only the vector strokes paint; wallpaper gaps remain fully transparent. */
+.main-logo-outline-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 2;
+  visibility: hidden;
+  pointer-events: none;
+  overflow: hidden;
+  background: transparent;
+}
+html.ios-document-animation .ios-animation-document-layer > .main-logo-outline-layer,
+.banner-content-mask > .main-logo-outline-layer.banner-outline-layer {
+  position: absolute;
+}
+.main-logo-outline-layer > .main-logo-outline {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: block;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  opacity: 0;
+  transform-origin: 0 0;
+  will-change: transform, opacity;
+  pointer-events: none;
+}
