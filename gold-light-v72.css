@@ -689,7 +689,8 @@ html.ios-document-animation .ios-animation-document-layer > .main-logo-start-ink
 .main-logo-outline-layer .main-logo-outline,
 .main-logo-outline-layer .main-logo-pattern,
 .main-logo-outline-layer .main-logo-fill,
-.main-logo-start-ink-layer > img {
+.main-logo-start-ink-layer > img,
+.main-logo-start-ink-layer > .main-logo-inline-vector {
   position: absolute;
   left: 0;
   top: 0;
@@ -710,8 +711,20 @@ html.ios-document-animation .ios-animation-document-layer > .main-logo-start-ink
    alpha compositing keeps opaque pigment identical over every background;
    the ornament's unprinted gaps remain transparent. Rear ink still multiplies. */
 .main-logo-start-ink-layer,
-.main-logo-start-ink-layer > img {
+.main-logo-start-ink-layer > img,
+.main-logo-start-ink-layer > .main-logo-inline-vector {
   mix-blend-mode: normal;
+}
+/* Front SVG viewports stay at document resolution. Only their internal
+   geometry rotates; a cached CSS-transformed mask never scales the artwork. */
+.main-logo-start-ink-layer > .main-logo-inline-vector {
+  width: 100%;
+  height: 100%;
+  transform: none;
+  will-change: auto;
+  backface-visibility: visible;
+  filter: none;
+  overflow: visible;
 }
 .main-logo-canvas,
 .banner-logo-feed { mix-blend-mode: normal; }

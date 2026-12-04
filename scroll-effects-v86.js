@@ -36,6 +36,7 @@
   }
   let mainOutlineImages=[],bannerOutlineImages=[],outlineReady=false,lastOutlinePaint='';
   let mainPatternImages=[],bannerPatternImages=[],mainFillImages=[],bannerFillImages=[],startInkImages=[];
+  const frontVectorPoses=new WeakMap();
   let feedHeight = 0;
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   const subscribers = [];
@@ -842,7 +843,7 @@
     const frontIndex=layers.findIndex(layer=>layer.depth===0);
     // Both front logos paint the banner's actual pigment with normal alpha
     // compositing. Transmission factors belong only to the rear ink layers.
-    const startSources={pattern:wallpaperSources[frontIndex],outline:serialise(borderCopy),fill:serialise(solidCopy)};
+    const startSources={pattern:wallpaperSvgs[frontIndex],outline:borderCopy,fill:solidCopy,strokeWidth:borderWidth};
     const request = ++mainWallpaperRequest;
     const wallpapers = wallpaperSources.map(() => new Image());
     const outline = new Image(), solid = new Image();
@@ -905,13 +906,42 @@
       });
       return {image,ready};
     };
-    const mainImages=layers.map(layer=>make(layer.depth===0?startSources.outline:source,'main-logo-outline'));
-    const bannerImages=bannerOutlineLayer?layers.map(layer=>make(layer.depth===0?startSources.outline:source,'main-logo-outline')):[];
-    const mainPatterns=layers.map((layer,index)=>make(layer.depth===0?startSources.pattern:patternSources[index],'main-logo-pattern'));
-    const bannerPatterns=bannerOutlineLayer?layers.map((layer,index)=>make(layer.depth===0?startSources.pattern:patternSources[index],'main-logo-pattern')):[];
-    const mainFills=layers.map(layer=>make(layer.depth===0?startSources.fill:fillSource,'main-logo-fill'));
-    const bannerFills=bannerOutlineLayer?layers.map(layer=>make(layer.depth===0?startSources.fill:fillSource,'main-logo-fill')):[];
-    const startImages=startInkLayer?[make(startSources.pattern,'main-logo-start-pattern'),make(startSources.outline,'main-logo-start-outline')]:[];
+    let vectorSerial=0;
+    const makeFrontVector=(asset,className)=>{
+      // The viewport stays untransformed. Animate SVG geometry inside it so
+      // Safari paints the original texture and contours at the current zoom.
+      const ns='http://www.w3.org/2000/svg';
+      const image=document.createElementNS(ns,'svg');
+      image.setAttribute('class',`${className} main-logo-inline-vector`);
+      image.setAttribute('width','100%');image.setAttribute('height','100%');
+      image.setAttribute('aria-hidden','true');image.setAttribute('focusable','false');
+      const pose=document.createElementNS(ns,'g'),art=asset.cloneNode(true);
+      const ids=new Map(),prefix=`front-${request}-${++vectorSerial}-`;
+      for(const node of art.querySelectorAll('[id]')){
+        const id=node.id;ids.set(id,prefix+id);node.id=prefix+id;
+      }
+      for(const node of art.querySelectorAll('*')){
+        for(const attribute of [...node.attributes]){
+          const value=attribute.value.replace(/url\(#([^)]*)\)/g,(match,id)=>ids.has(id)?`url(#${ids.get(id)})`:match);
+          if(value!==attribute.value)node.setAttribute(attribute.name,value);
+        }
+      }
+      for(const texture of art.querySelectorAll('pattern image'))texture.setAttribute('href',wallpaperImage.src);
+      const border=art.querySelector('.hero-paper-border');
+      if(border){
+        border.style.strokeWidth=`${startSources.strokeWidth}px`;
+        for(const line of border.querySelectorAll('path,ellipse'))line.setAttribute('vector-effect','non-scaling-stroke');
+      }
+      pose.append(art);image.append(pose);frontVectorPoses.set(image,pose);
+      return {image,ready:Promise.resolve()};
+    };
+    const mainImages=layers.map(layer=>layer.depth===0?makeFrontVector(startSources.outline,'main-logo-outline'):make(source,'main-logo-outline'));
+    const bannerImages=bannerOutlineLayer?layers.map(layer=>layer.depth===0?makeFrontVector(startSources.outline,'main-logo-outline'):make(source,'main-logo-outline')):[];
+    const mainPatterns=layers.map((layer,index)=>layer.depth===0?makeFrontVector(startSources.pattern,'main-logo-pattern'):make(patternSources[index],'main-logo-pattern'));
+    const bannerPatterns=bannerOutlineLayer?layers.map((layer,index)=>layer.depth===0?makeFrontVector(startSources.pattern,'main-logo-pattern'):make(patternSources[index],'main-logo-pattern')):[];
+    const mainFills=layers.map(layer=>layer.depth===0?makeFrontVector(startSources.fill,'main-logo-fill'):make(fillSource,'main-logo-fill'));
+    const bannerFills=bannerOutlineLayer?layers.map(layer=>layer.depth===0?makeFrontVector(startSources.fill,'main-logo-fill'):make(fillSource,'main-logo-fill')):[];
+    const startImages=startInkLayer?[makeFrontVector(startSources.pattern,'main-logo-start-pattern'),makeFrontVector(startSources.outline,'main-logo-start-outline')]:[];
     const plane=(className,images)=>{
       const element=document.createElement('div');element.className=className;
       element.replaceChildren(...images);return element;
@@ -950,6 +980,12 @@
       if(!image)return;
       const phase=angle%TAU,c=Math.cos(phase),s=Math.sin(phase);
       const x=cx-c*w/2+s*h/2,y=cy-s*w/2-c*h/2;
+      const vectorPose=frontVectorPoses.get(image);
+      if(vectorPose){
+        vectorPose.setAttribute('transform',`matrix(${c*w/922} ${s*w/922} ${-s*h/1368} ${c*h/1368} ${x} ${y})`);
+        image.style.opacity=String(opacity);
+        return;
+      }
       if(image.style.width!==`${w}px`)image.style.width=`${w}px`;
       if(image.style.height!==`${h}px`)image.style.height=`${h}px`;
       image.style.transform=`matrix(${c},${s},${-s},${c},${x},${y})`;
