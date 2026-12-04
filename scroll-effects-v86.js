@@ -29,11 +29,6 @@
     bannerOutlineLayer.className='main-logo-outline-layer banner-outline-layer';
     bannerOutlineLayer.setAttribute('aria-hidden','true');bannerMask.append(bannerOutlineLayer);
   }
-  const bannerFrontInkLayer=bannerMask?document.createElement('div'):null;
-  if(bannerFrontInkLayer){
-    bannerFrontInkLayer.className='main-logo-start-ink-layer banner-front-ink-layer';
-    bannerFrontInkLayer.setAttribute('aria-hidden','true');bannerMask.append(bannerFrontInkLayer);
-  }
   let mainOutlineImages=[],bannerOutlineImages=[],outlineReady=false,lastOutlinePaint='';
   let mainPatternImages=[],bannerPatternImages=[],mainFillImages=[],bannerFillImages=[],startInkImages=[];
   const frontVectorPoses=new WeakMap();
@@ -742,11 +737,10 @@
     const fadeOut = smoothEnd(Math.max(0, Math.min(1, (spinMotionEnd - elapsed) / 1.8)));
     return .7 + .3 * fadeIn * fadeOut;
   };
-  // The equally sized start logo is the only front logo at the top. Reveal
-  // the scrolling front layer over the exact inverse wallpaper-fade curve.
+  // Depth zero remains the timecode/rotation reference, but its duplicate
+  // scrolling logo is never drawn. The original start artwork stays separate.
   const mainLayerOpacity = (layer,patternVisibility,fillVisibility,idleVisibility=layer.idleVisibility) =>
-    layer.opacity*(1-.38*fillVisibility)*(1-(1-idleVisibility)*patternVisibility)*
-      (layer.depth===0?1-patternVisibility:1);
+    layer.depth===0?0:layer.opacity*(1-.38*fillVisibility)*(1-(1-idleVisibility)*patternVisibility);
   function openingLogoScale() {
     if (!openingLogo) return 0;
     const style = getComputedStyle(openingLogo);
@@ -841,8 +835,8 @@
     const wallpaperSources=wallpaperSvgs.map(serialise);
     const opticalSources=wallpaperSvgs.map(svg=>serialiseInk(svg));
     const frontIndex=layers.findIndex(layer=>layer.depth===0);
-    // Both front logos paint the banner's actual pigment with normal alpha
-    // compositing. Transmission factors belong only to the rear ink layers.
+    // The start artwork paints the banner's pigment with normal alpha
+    // compositing. Transmission factors belong only to the scroll layers.
     const startSources={pattern:wallpaperSvgs[frontIndex],outline:borderCopy,fill:solidCopy,strokeWidth:borderWidth};
     const request = ++mainWallpaperRequest;
     const wallpapers = wallpaperSources.map(() => new Image());
@@ -935,16 +929,20 @@
       pose.append(art);image.append(pose);frontVectorPoses.set(image,pose);
       return {image,ready:Promise.resolve()};
     };
-    const mainImages=layers.map(layer=>layer.depth===0?makeFrontVector(startSources.outline,'main-logo-outline'):make(source,'main-logo-outline'));
-    const bannerImages=bannerOutlineLayer?layers.map(layer=>layer.depth===0?makeFrontVector(startSources.outline,'main-logo-outline'):make(source,'main-logo-outline')):[];
-    const mainPatterns=layers.map((layer,index)=>layer.depth===0?makeFrontVector(startSources.pattern,'main-logo-pattern'):make(patternSources[index],'main-logo-pattern'));
-    const bannerPatterns=bannerOutlineLayer?layers.map((layer,index)=>layer.depth===0?makeFrontVector(startSources.pattern,'main-logo-pattern'):make(patternSources[index],'main-logo-pattern')):[];
-    const mainFills=layers.map(layer=>layer.depth===0?makeFrontVector(startSources.fill,'main-logo-fill'):make(fillSource,'main-logo-fill'));
-    const bannerFills=bannerOutlineLayer?layers.map(layer=>layer.depth===0?makeFrontVector(startSources.fill,'main-logo-fill'):make(fillSource,'main-logo-fill')):[];
+    // Keep array indices aligned with the unchanged animation/ring stack,
+    // while creating no contour, ornament or fill for the removed duplicate.
+    const makeMain=(layer,asset,className)=>layer.depth===0?
+      {image:null,ready:Promise.resolve()}:make(asset,className);
+    const mainImages=layers.map(layer=>makeMain(layer,source,'main-logo-outline'));
+    const bannerImages=bannerOutlineLayer?layers.map(layer=>makeMain(layer,source,'main-logo-outline')):[];
+    const mainPatterns=layers.map((layer,index)=>makeMain(layer,patternSources[index],'main-logo-pattern'));
+    const bannerPatterns=bannerOutlineLayer?layers.map((layer,index)=>makeMain(layer,patternSources[index],'main-logo-pattern')):[];
+    const mainFills=layers.map(layer=>makeMain(layer,fillSource,'main-logo-fill'));
+    const bannerFills=bannerOutlineLayer?layers.map(layer=>makeMain(layer,fillSource,'main-logo-fill')):[];
     const startImages=startInkLayer?[makeFrontVector(startSources.pattern,'main-logo-start-pattern'),makeFrontVector(startSources.outline,'main-logo-start-outline')]:[];
     const plane=(className,images)=>{
       const element=document.createElement('div');element.className=className;
-      element.replaceChildren(...images);return element;
+      element.replaceChildren(...images.filter(Boolean));return element;
     };
     Promise.all([...mainImages,...bannerImages,...mainPatterns,...bannerPatterns,...mainFills,...bannerFills,...startImages].map(item=>item.ready)).then(()=>{
       if(request!==mainWallpaperRequest)return;
@@ -959,16 +957,9 @@
         bannerOutlineLayer.replaceChildren(plane('main-logo-fill-plane',bannerFillImages),plane('main-logo-pattern-plane',bannerPatternImages),plane('main-logo-contour-plane',bannerOutlineImages));
         bannerOutlineLayer.style.visibility='visible';
       }
-      // Move only depth zero out of the multiply groups. Keeping the same
-      // image references preserves its scroll fade and rotation in both feeds.
-      const frontIndex=layers.findIndex(layer=>layer.depth===0);
       if(startInkLayer){
-        startInkLayer.replaceChildren(mainFillImages[frontIndex],mainPatternImages[frontIndex],mainOutlineImages[frontIndex],...startInkImages);
+        startInkLayer.replaceChildren(...startInkImages);
         startInkLayer.style.visibility='visible';
-      }
-      if(bannerFrontInkLayer){
-        bannerFrontInkLayer.replaceChildren(bannerFillImages[frontIndex],bannerPatternImages[frontIndex],bannerOutlineImages[frontIndex]);
-        bannerFrontInkLayer.style.visibility='visible';
       }
       outlineReady=true;lastOutlinePaint=lastMainPaint=lastFeedPaint='';schedule();
     }).catch(()=>{mainWallpaperKey='';invalidate();});

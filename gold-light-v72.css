@@ -641,7 +641,7 @@ body .gold-text-light {
 }
 
 /* Optical size adjustments relative to each logo's current rendered size. */
-.partner-grid .partner-slot img[src="portfolio-porsche.jpg"],
+.partner-grid .partner-slot img[src="portfolio-porsche.png"],
 .partner-grid .partner-slot img[src="portfolio-microsoft.png"],
 .partner-grid .partner-slot img[src="portfolio-vodafone.svg"] {
   transform: scale(.92);
@@ -655,8 +655,8 @@ body .gold-text-light {
   transform-origin: center;
 }
 
-/* Rear main contours share a plane above the timecode canvas. The two
-   front logos paint their unchanged banner pigment in a separate plane. */
+/* Main contours share a plane above the timecode canvas. The original
+   start logo paints the banner pigment in its separate plane. */
 .main-logo-outline-layer,
 .main-logo-start-ink-layer {
   position: fixed;
@@ -670,8 +670,7 @@ body .gold-text-light {
 }
 html.ios-document-animation .ios-animation-document-layer > .main-logo-outline-layer,
 html.ios-document-animation .ios-animation-document-layer > .main-logo-start-ink-layer,
-.banner-content-mask > .main-logo-outline-layer.banner-outline-layer,
-.banner-content-mask > .banner-front-ink-layer {
+.banner-content-mask > .main-logo-outline-layer.banner-outline-layer {
   position: absolute;
 }
 .main-logo-fill-plane,
