@@ -655,8 +655,8 @@ body .gold-text-light {
   transform-origin: center;
 }
 
-/* All eight main contours share a foreground plane above the timecode canvas.
-   Only the vector strokes paint; wallpaper gaps remain fully transparent. */
+/* Rear main contours share a plane above the timecode canvas. The two
+   front logos paint their unchanged banner pigment in a separate plane. */
 .main-logo-outline-layer,
 .main-logo-start-ink-layer {
   position: fixed;
@@ -670,7 +670,8 @@ body .gold-text-light {
 }
 html.ios-document-animation .ios-animation-document-layer > .main-logo-outline-layer,
 html.ios-document-animation .ios-animation-document-layer > .main-logo-start-ink-layer,
-.banner-content-mask > .main-logo-outline-layer.banner-outline-layer {
+.banner-content-mask > .main-logo-outline-layer.banner-outline-layer,
+.banner-content-mask > .banner-front-ink-layer {
   position: absolute;
 }
 .main-logo-fill-plane,
@@ -705,9 +706,13 @@ html.ios-document-animation .ios-animation-document-layer > .main-logo-start-ink
   pointer-events: none;
   mix-blend-mode: multiply;
 }
-/* Premultiplied transparent layers multiply their colour transmissions, so
-   transparent gold ink visibly darkens every intersection with a background
-   dot, including a dot at 100% opacity. No silhouette or point erasure is used. */
+/* Front contours and ornaments use the banner's unmodified gold. Normal
+   alpha compositing keeps opaque pigment identical over every background;
+   the ornament's unprinted gaps remain transparent. Rear ink still multiplies. */
+.main-logo-start-ink-layer,
+.main-logo-start-ink-layer > img {
+  mix-blend-mode: normal;
+}
 .main-logo-canvas,
 .banner-logo-feed { mix-blend-mode: normal; }
 /* Keep the calibrated reference ground inside the iOS paint-containment
@@ -719,9 +724,9 @@ html.start-ink-overlay-ready .content-scroll .hero-static-logo.hero-wallpaper-lo
 
 /* The native start artwork and its prepared rotating replacement share
    the banner ornament's sand gold at full visibility. */
-.content-scroll .hero-static-logo.hero-wallpaper-logo > g[mask="url(#hero-paper-shape)"] > rect {
+.content-scroll .hero-static-logo.hero-wallpaper-logo g[mask="url(#hero-paper-shape)"] > rect {
   fill: var(--wallpaper-sand-gold, #c2b594);
 }
-.content-scroll .hero-static-logo.hero-wallpaper-logo > .hero-paper-border {
+.content-scroll .hero-static-logo.hero-wallpaper-logo .hero-paper-border {
   stroke: var(--wallpaper-sand-gold, #c2b594);
 }

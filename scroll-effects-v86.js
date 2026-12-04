@@ -29,6 +29,11 @@
     bannerOutlineLayer.className='main-logo-outline-layer banner-outline-layer';
     bannerOutlineLayer.setAttribute('aria-hidden','true');bannerMask.append(bannerOutlineLayer);
   }
+  const bannerFrontInkLayer=bannerMask?document.createElement('div'):null;
+  if(bannerFrontInkLayer){
+    bannerFrontInkLayer.className='main-logo-start-ink-layer banner-front-ink-layer';
+    bannerFrontInkLayer.setAttribute('aria-hidden','true');bannerMask.append(bannerFrontInkLayer);
+  }
   let mainOutlineImages=[],bannerOutlineImages=[],outlineReady=false,lastOutlinePaint='';
   let mainPatternImages=[],bannerPatternImages=[],mainFillImages=[],bannerFillImages=[],startInkImages=[];
   let feedHeight = 0;
@@ -835,9 +840,9 @@
     const wallpaperSources=wallpaperSvgs.map(serialise);
     const opticalSources=wallpaperSvgs.map(svg=>serialiseInk(svg));
     const frontIndex=layers.findIndex(layer=>layer.depth===0);
-    // The full-opacity opening logo uses the banner ornament's sand gold,
-    // shared with every rotating main pattern and its prepared optical colours.
-    const startSources={pattern:opticalSources[frontIndex],outline:serialiseInk(borderCopy)};
+    // Both front logos paint the banner's actual pigment with normal alpha
+    // compositing. Transmission factors belong only to the rear ink layers.
+    const startSources={pattern:wallpaperSources[frontIndex],outline:serialise(borderCopy),fill:serialise(solidCopy)};
     const request = ++mainWallpaperRequest;
     const wallpapers = wallpaperSources.map(() => new Image());
     const outline = new Image(), solid = new Image();
@@ -900,12 +905,12 @@
       });
       return {image,ready};
     };
-    const mainImages=layers.map(()=>make(source,'main-logo-outline'));
-    const bannerImages=bannerOutlineLayer?layers.map(()=>make(source,'main-logo-outline')):[];
-    const mainPatterns=layers.map((layer,index)=>make(patternSources[index],'main-logo-pattern'));
-    const bannerPatterns=bannerOutlineLayer?layers.map((layer,index)=>make(patternSources[index],'main-logo-pattern')):[];
-    const mainFills=layers.map(()=>make(fillSource,'main-logo-fill'));
-    const bannerFills=bannerOutlineLayer?layers.map(()=>make(fillSource,'main-logo-fill')):[];
+    const mainImages=layers.map(layer=>make(layer.depth===0?startSources.outline:source,'main-logo-outline'));
+    const bannerImages=bannerOutlineLayer?layers.map(layer=>make(layer.depth===0?startSources.outline:source,'main-logo-outline')):[];
+    const mainPatterns=layers.map((layer,index)=>make(layer.depth===0?startSources.pattern:patternSources[index],'main-logo-pattern'));
+    const bannerPatterns=bannerOutlineLayer?layers.map((layer,index)=>make(layer.depth===0?startSources.pattern:patternSources[index],'main-logo-pattern')):[];
+    const mainFills=layers.map(layer=>make(layer.depth===0?startSources.fill:fillSource,'main-logo-fill'));
+    const bannerFills=bannerOutlineLayer?layers.map(layer=>make(layer.depth===0?startSources.fill:fillSource,'main-logo-fill')):[];
     const startImages=startInkLayer?[make(startSources.pattern,'main-logo-start-pattern'),make(startSources.outline,'main-logo-start-outline')]:[];
     const plane=(className,images)=>{
       const element=document.createElement('div');element.className=className;
@@ -924,7 +929,17 @@
         bannerOutlineLayer.replaceChildren(plane('main-logo-fill-plane',bannerFillImages),plane('main-logo-pattern-plane',bannerPatternImages),plane('main-logo-contour-plane',bannerOutlineImages));
         bannerOutlineLayer.style.visibility='visible';
       }
-      if(startInkLayer){startInkLayer.replaceChildren(...startInkImages);startInkLayer.style.visibility='visible';}
+      // Move only depth zero out of the multiply groups. Keeping the same
+      // image references preserves its scroll fade and rotation in both feeds.
+      const frontIndex=layers.findIndex(layer=>layer.depth===0);
+      if(startInkLayer){
+        startInkLayer.replaceChildren(mainFillImages[frontIndex],mainPatternImages[frontIndex],mainOutlineImages[frontIndex],...startInkImages);
+        startInkLayer.style.visibility='visible';
+      }
+      if(bannerFrontInkLayer){
+        bannerFrontInkLayer.replaceChildren(bannerFillImages[frontIndex],bannerPatternImages[frontIndex],bannerOutlineImages[frontIndex]);
+        bannerFrontInkLayer.style.visibility='visible';
+      }
       outlineReady=true;lastOutlinePaint=lastMainPaint=lastFeedPaint='';schedule();
     }).catch(()=>{mainWallpaperKey='';invalidate();});
   }
@@ -1363,8 +1378,8 @@
       x: centerX, y: centerY,
       ringRotations: layers.map(layer => layer.scrollAngle + (layer.ringIdleAngle ?? layer.idleAngle))
     };
-    // Start-logo geometry follows its native document position. Its prepared
-    // pattern and outline are colour-composited with the same optical factors.
+    // Start-logo geometry follows its native document position. Its pigment
+    // is painted directly, just like the banner's ornament and border.
     const openingInk=openingLogo && openingCenter ? {
       centerX:openingCenter.x,centerY:openingCenter.y-state.scroll,
       w:w*frontRingLayer.scale,h:h*frontRingLayer.scale,angle:heroIdleAngle,
