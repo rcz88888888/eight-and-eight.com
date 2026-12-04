@@ -736,8 +736,11 @@
     const fadeOut = smoothEnd(Math.max(0, Math.min(1, (spinMotionEnd - elapsed) / 1.8)));
     return .7 + .3 * fadeIn * fadeOut;
   };
+  // The equally sized start logo is the only front logo at the top. Reveal
+  // the scrolling front layer over the exact inverse wallpaper-fade curve.
   const mainLayerOpacity = (layer,patternVisibility,fillVisibility,idleVisibility=layer.idleVisibility) =>
-    layer.opacity*(1-.38*fillVisibility)*(1-(1-idleVisibility)*patternVisibility);
+    layer.opacity*(1-.38*fillVisibility)*(1-(1-idleVisibility)*patternVisibility)*
+      (layer.depth===0?1-patternVisibility:1);
   function openingLogoScale() {
     if (!openingLogo) return 0;
     const style = getComputedStyle(openingLogo);
