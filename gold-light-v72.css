@@ -657,7 +657,8 @@ body .gold-text-light {
 
 /* All eight main contours share a foreground plane above the timecode canvas.
    Only the vector strokes paint; wallpaper gaps remain fully transparent. */
-.main-logo-outline-layer {
+.main-logo-outline-layer,
+.main-logo-start-ink-layer {
   position: fixed;
   inset: 0;
   z-index: 2;
@@ -665,12 +666,26 @@ body .gold-text-light {
   pointer-events: none;
   overflow: hidden;
   background: transparent;
+  mix-blend-mode: multiply;
 }
 html.ios-document-animation .ios-animation-document-layer > .main-logo-outline-layer,
+html.ios-document-animation .ios-animation-document-layer > .main-logo-start-ink-layer,
 .banner-content-mask > .main-logo-outline-layer.banner-outline-layer {
   position: absolute;
 }
-.main-logo-outline-layer > .main-logo-outline {
+.main-logo-pattern-plane,
+.main-logo-contour-plane {
+  position: absolute;
+  inset: 0;
+  background: transparent;
+  mix-blend-mode: multiply;
+  pointer-events: none;
+}
+.main-logo-pattern-plane { z-index: 0; }
+.main-logo-contour-plane { z-index: 1; }
+.main-logo-outline-layer .main-logo-outline,
+.main-logo-outline-layer .main-logo-pattern,
+.main-logo-start-ink-layer > img {
   position: absolute;
   left: 0;
   top: 0;
@@ -685,4 +700,13 @@ html.ios-document-animation .ios-animation-document-layer > .main-logo-outline-l
   transform-origin: 0 0;
   will-change: transform, opacity;
   pointer-events: none;
+  mix-blend-mode: multiply;
+}
+/* Premultiplied transparent layers multiply their colour transmissions, so
+   transparent gold ink visibly darkens every intersection with a background
+   dot, including a dot at 100% opacity. No silhouette or point erasure is used. */
+.main-logo-canvas,
+.banner-logo-feed { mix-blend-mode: multiply; }
+html.start-ink-overlay-ready .content-scroll .hero-static-logo.hero-wallpaper-logo {
+  visibility: hidden !important;
 }
