@@ -717,12 +717,11 @@ html.start-ink-overlay-ready .content-scroll .hero-static-logo.hero-wallpaper-lo
   visibility: hidden !important;
 }
 
-/* The native start artwork and its prepared colour-composited replacement
-   use exactly the banner wordmark's dark-gold ink. Main scroll logos keep
-   their separate sand-gold palette. */
+/* The native start artwork and its prepared rotating replacement share
+   the banner ornament's sand gold at full visibility. */
 .content-scroll .hero-static-logo.hero-wallpaper-logo > g[mask="url(#hero-paper-shape)"] > rect {
-  fill: var(--banner-logo-ink, #4b3a1f);
+  fill: var(--wallpaper-sand-gold, #c2b594);
 }
 .content-scroll .hero-static-logo.hero-wallpaper-logo > .hero-paper-border {
-  stroke: var(--banner-logo-ink, #4b3a1f);
+  stroke: var(--wallpaper-sand-gold, #c2b594);
 }

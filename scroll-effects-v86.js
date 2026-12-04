@@ -775,10 +775,11 @@
     if (!pattern || !border) return;
     const pixels = parseFloat(getComputedStyle(root).getPropertyValue('--wallpaper-tile-size')) || 220;
     const borderWidth = parseFloat(getComputedStyle(border).strokeWidth) || 1.5;
-    const gold=border.getAttribute('stroke')||'#c2b594';
-    const cream=getComputedStyle(root).getPropertyValue('--page-cream').trim()||'#fdfcfa';
-    const startGold=getComputedStyle(root).getPropertyValue('--banner-logo-ink').trim()||'#4b3a1f';
-    const key = [pixels, scale, inkRatio, borderWidth / openingScale, gold, cream, startGold,
+    const palette=getComputedStyle(root);
+    const sourceGold=border.getAttribute('stroke')||'#c2b594';
+    const gold=palette.getPropertyValue('--wallpaper-sand-gold').trim()||sourceGold;
+    const cream=palette.getPropertyValue('--page-cream').trim()||'#fdfcfa';
+    const key = [pixels, scale, inkRatio, borderWidth / openingScale, gold, cream,
       ...layers.map(layer => layer.scale)].join(':');
     if (key === mainWallpaperKey) return;
     // Keep drawing with the existing sprites during menu navigation. Encoding
@@ -792,6 +793,10 @@
     copy.querySelector('.hero-strobe-ring')?.remove();
     copy.removeAttribute('class'); copy.removeAttribute('style');
     copy.setAttribute('width', '922'); copy.setAttribute('height', '1368');
+    for(const node of copy.querySelectorAll('[fill], [stroke]')){
+      for(const attribute of ['fill','stroke'])
+        if(node.getAttribute(attribute)?.toLowerCase()===sourceGold.toLowerCase())node.setAttribute(attribute,gold);
+    }
     copy.querySelector('#hero-paper-pattern image').setAttribute('href', wallpaperData);
     copy.querySelector('.hero-paper-border').setAttribute('stroke-width', borderWidth / openingScale);
     for (const node of copy.querySelectorAll('[vector-effect]')) node.removeAttribute('vector-effect');
@@ -827,7 +832,9 @@
     const wallpaperSources=wallpaperSvgs.map(serialise);
     const opticalSources=wallpaperSvgs.map(svg=>serialiseInk(svg));
     const frontIndex=layers.findIndex(layer=>layer.depth===0);
-    const startSources={pattern:serialiseInk(wallpaperSvgs[frontIndex],startGold),outline:serialiseInk(borderCopy,startGold)};
+    // The full-opacity opening logo uses the banner ornament's sand gold,
+    // shared with every rotating main pattern and its prepared optical colours.
+    const startSources={pattern:opticalSources[frontIndex],outline:serialiseInk(borderCopy)};
     const request = ++mainWallpaperRequest;
     const wallpapers = wallpaperSources.map(() => new Image());
     const outline = new Image(), solid = new Image();
