@@ -673,6 +673,7 @@ html.ios-document-animation .ios-animation-document-layer > .main-logo-start-ink
 .banner-content-mask > .main-logo-outline-layer.banner-outline-layer {
   position: absolute;
 }
+.main-logo-fill-plane,
 .main-logo-pattern-plane,
 .main-logo-contour-plane {
   position: absolute;
@@ -681,10 +682,12 @@ html.ios-document-animation .ios-animation-document-layer > .main-logo-start-ink
   mix-blend-mode: multiply;
   pointer-events: none;
 }
-.main-logo-pattern-plane { z-index: 0; }
-.main-logo-contour-plane { z-index: 1; }
+.main-logo-fill-plane { z-index: 0; }
+.main-logo-pattern-plane { z-index: 1; }
+.main-logo-contour-plane { z-index: 2; }
 .main-logo-outline-layer .main-logo-outline,
 .main-logo-outline-layer .main-logo-pattern,
+.main-logo-outline-layer .main-logo-fill,
 .main-logo-start-ink-layer > img {
   position: absolute;
   left: 0;
@@ -706,7 +709,10 @@ html.ios-document-animation .ios-animation-document-layer > .main-logo-start-ink
    transparent gold ink visibly darkens every intersection with a background
    dot, including a dot at 100% opacity. No silhouette or point erasure is used. */
 .main-logo-canvas,
-.banner-logo-feed { mix-blend-mode: multiply; }
+.banner-logo-feed { mix-blend-mode: normal; }
+/* Keep the calibrated reference ground inside the iOS paint-containment
+   group, so its multiply factors resolve against the same original cream. */
+.ios-animation-document-layer { background: var(--page-cream, #fdfcfa); }
 html.start-ink-overlay-ready .content-scroll .hero-static-logo.hero-wallpaper-logo {
   visibility: hidden !important;
 }
