@@ -716,3 +716,13 @@ html.ios-document-animation .ios-animation-document-layer > .main-logo-start-ink
 html.start-ink-overlay-ready .content-scroll .hero-static-logo.hero-wallpaper-logo {
   visibility: hidden !important;
 }
+
+/* The native start artwork and its prepared colour-composited replacement
+   use exactly the banner wordmark's dark-gold ink. Main scroll logos keep
+   their separate sand-gold palette. */
+.content-scroll .hero-static-logo.hero-wallpaper-logo > g[mask="url(#hero-paper-shape)"] > rect {
+  fill: var(--banner-logo-ink, #4b3a1f);
+}
+.content-scroll .hero-static-logo.hero-wallpaper-logo > .hero-paper-border {
+  stroke: var(--banner-logo-ink, #4b3a1f);
+}
