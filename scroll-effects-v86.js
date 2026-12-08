@@ -71,14 +71,40 @@
   // iOS clips fixed composited layers above its translucent browser controls.
   // Document-positioned canvases can paint in the same region as page rules.
   const documentSurface = CSS.supports('-webkit-touch-callout', 'none');
+  const animationStack=document.createElement('div');
+  animationStack.className='logo-animation-stack';
+  animationStack.setAttribute('aria-hidden','true');document.body.prepend(animationStack);
   let documentSurfaceLayer;
   if (documentSurface) {
     root.classList.add('ios-document-animation');
-    documentSurfaceLayer = document.createElement('div');
-    documentSurfaceLayer.className = 'ios-animation-document-layer';
-    documentSurfaceLayer.setAttribute('aria-hidden', 'true');
-    document.body.prepend(documentSurfaceLayer);
-    for (const canvas of [background, logos, outlineLayer, startInkLayer]) if (canvas) documentSurfaceLayer.append(canvas);
+    documentSurfaceLayer=animationStack;
+    documentSurfaceLayer.classList.add('ios-animation-document-layer');
+  }
+  for(const canvas of [background,logos,outlineLayer,startInkLayer])if(canvas)animationStack.append(canvas);
+  const maskNode=(name,attributes={})=>{
+    const node=document.createElementNS('http://www.w3.org/2000/svg',name);
+    for(const [key,value] of Object.entries(attributes))node.setAttribute(key,String(value));
+    return node;
+  };
+  const timecodeMaskId='eight-eight-timecode-behind-logos';
+  const timecodeMaskDefinitions=maskNode('svg',{class:'timecode-depth-definitions',width:0,height:0,'aria-hidden':'true',focusable:'false'});
+  const timecodeDefs=maskNode('defs');
+  const timecodeBlackFilter=maskNode('filter',{id:timecodeMaskId+'-black',filterUnits:'userSpaceOnUse',x:0,y:0,width:1,height:1,'color-interpolation-filters':'sRGB'});
+  timecodeBlackFilter.append(maskNode('feColorMatrix',{type:'matrix',values:'0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1 0'}));
+  const timecodeMask=maskNode('mask',{id:timecodeMaskId,maskUnits:'userSpaceOnUse',maskContentUnits:'userSpaceOnUse',x:0,y:0,width:1,height:1,'mask-type':'luminance'});
+  timecodeMask.style.maskType='luminance';
+  const timecodeMaskGround=maskNode('rect',{x:0,y:0,width:1,height:1,fill:'#fff'});
+  const timecodeMaskInk=maskNode('g',{filter:`url(#${timecodeMaskId}-black)`});
+  timecodeMask.append(timecodeMaskGround,timecodeMaskInk);
+  timecodeDefs.append(timecodeBlackFilter,timecodeMask);timecodeMaskDefinitions.append(timecodeDefs);
+  document.body.append(timecodeMaskDefinitions);
+  const timecodeMaskUrl=new URL(document.URL);timecodeMaskUrl.hash=timecodeMaskId;
+  root.style.setProperty('--timecode-depth-mask',`url("${timecodeMaskUrl.href}")`);
+  let timecodeOcclusionLayers=[],lastTimecodeOcclusionPaint='';
+  function resizeTimecodeMask(width,height){
+    for(const node of [timecodeMask,timecodeMaskGround,timecodeBlackFilter]){
+      node.setAttribute('width',width);node.setAttribute('height',height);
+    }
   }
   let surfaceScroll = NaN;
   function syncSurfacePosition(scroll) {
@@ -961,8 +987,48 @@
         startInkLayer.replaceChildren(...startInkImages);
         startInkLayer.style.visibility='visible';
       }
+      prepareTimecodeOcclusion(source,patternSources,fillSource,request);
       outlineReady=true;lastOutlinePaint=lastMainPaint=lastFeedPaint='';schedule();
     }).catch(()=>{mainWallpaperKey='';invalidate();});
+  }
+  function prepareTimecodeOcclusion(outlineSource,patternSources,fillSource,request){
+    const image=(source,role)=>maskNode('image',{href:source,x:0,y:0,width:1,height:1,preserveAspectRatio:'none',class:`timecode-mask-${role}`});
+    timecodeOcclusionLayers=layers.map((layer,index)=>{
+      if(layer.depth===0||!(layer.opacity>0))return null;
+      const pose=maskNode('g',{class:'timecode-mask-logo','data-depth':layer.depth});
+      const pattern=image(patternSources[index],'pattern'),fill=image(fillSource,'fill'),outline=image(outlineSource,'outline');
+      pose.append(fill,pattern,outline);
+      return {pose,pattern,fill,outline,width:0,height:0};
+    });
+    const startUses=startInkImages.map((image,index)=>{
+      const pose=frontVectorPoses.get(image);
+      if(!pose)return null;
+      pose.id=`${timecodeMaskId}-start-${request}-${index}`;
+      return maskNode('use',{href:`#${pose.id}`,class:'timecode-mask-start'});
+    }).filter(Boolean);
+    timecodeMaskInk.replaceChildren(...timecodeOcclusionLayers.filter(Boolean).map(item=>item.pose),...startUses);
+    lastTimecodeOcclusionPaint='';
+  }
+  function paintTimecodeOcclusion(scene){
+    if(!outlineReady||!scene||lastTimecodeOcclusionPaint===lastMainPaint)return;
+    lastTimecodeOcclusionPaint=lastMainPaint;
+    layers.forEach((layer,index)=>{
+      const mask=timecodeOcclusionLayers[index];if(!mask)return;
+      const w=scene.w*layer.scale,h=scene.h*layer.scale;
+      const phase=(layer.scrollAngle+layer.idleAngle)%TAU,c=Math.cos(phase),s=Math.sin(phase);
+      const x=scene.centerX-c*w/2+s*h/2,y=scene.centerY-s*w/2-c*h/2;
+      mask.pose.setAttribute('transform',`matrix(${c} ${s} ${-s} ${c} ${x} ${y})`);
+      if(mask.width!==w||mask.height!==h){
+        for(const node of [mask.pattern,mask.fill,mask.outline]){
+          node.setAttribute('width',w);node.setAttribute('height',h);
+        }
+        mask.width=w;mask.height=h;
+      }
+      // Pale logo ink still sits in front of the rings. Use its painted
+      // coverage, not its colour opacity, to hide dots beneath each surface.
+      mask.pattern.setAttribute('opacity',scene.patternVisibility);
+      mask.fill.setAttribute('opacity',scene.fillVisibility);
+    });
   }
   function paintOutlineLayers(scene) {
     if(!outlineReady||!scene||lastOutlinePaint===lastMainPaint)return;
@@ -1293,6 +1359,7 @@
     }
     bgRatio = nextBgRatio;
     inkRatio = nextInkRatio;
+    resizeTimecodeMask(width,surfaceHeight);
     // Toolbar/visual-viewport motion only changes the canvas centre and crop.
     // Reuse logo/ring textures and leave hidden SVG geometry untouched.
     if (layoutDirty) {
@@ -1583,6 +1650,7 @@
     advanceRain(time,width,height,state.scroll);
     paintCanvas(state, easedProgress, time, resetMotion);
     paintOutlineLayers(lastLogoScene);
+    paintTimecodeOcclusion(lastLogoScene);
     paintBannerFeed(width, height);
     if (startScrollReturn?.progress === 1) finishStartScrollReturn(time);
     syncScrollInterception();
