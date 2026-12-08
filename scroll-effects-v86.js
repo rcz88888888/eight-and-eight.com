@@ -35,6 +35,19 @@
   let feedHeight = 0;
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   const subscribers = [];
+  const failedSubscribers = new WeakMap();
+  function notifySubscribers(method, ...args) {
+    for (const item of subscribers) {
+      if (!item[method] || failedSubscribers.get(item)?.has(method)) continue;
+      try { item[method](...args); }
+      catch (error) {
+        const failed = failedSubscribers.get(item) || new Set();
+        failed.add(method); failedSubscribers.set(item, failed);
+        // An optional photo/text effect must never stop the navigation clock.
+        console.warn('Eight&Eight: optional effect paused', method, error);
+      }
+    }
+  }
   const frameDrivers = new Set();
   const image = new Image();
   const wallpaperImage = new Image();
@@ -48,24 +61,29 @@
   let feed = bannerGpu ? null : bannerFeed?.getContext('2d');
   if (!gpu && logos) logos.dataset.renderer = 'canvas2d';
   function fallbackToCanvas() {
+    if (!gpu) return;
     const previous = gpu;
     gpu = null;
     const canvas = logos.cloneNode(false);
     logos.replaceWith(canvas); logos = canvas;
+    previous?.dispose();
     ink = logos.getContext('2d');
     ink.setTransform(inkRatio,0,0,inkRatio,0,0);
     logos.dataset.renderer = 'canvas2d';
-    previous?.dispose();
+    delete logos.dataset.webglVersion;
     lastMainPaint = lastFeedPaint = ''; invalidate();
   }
   function fallbackBannerToCanvas() {
+    if (!bannerGpu) return;
     const previous = bannerGpu;
     bannerGpu = null;
     const canvas = bannerFeed.cloneNode(false);
     bannerFeed.replaceWith(canvas); bannerFeed = canvas;
+    previous?.dispose();
     feed = canvas.getContext('2d');
     feed.setTransform(inkRatio,0,0,inkRatio,0,0);
-    previous?.dispose();
+    bannerFeed.dataset.renderer = 'canvas2d';
+    delete bannerFeed.dataset.webglVersion;
     lastFeedPaint = ''; invalidate();
   }
   // iOS clips fixed composited layers above its translucent browser controls.
@@ -247,8 +265,12 @@
     return true;
   }
   const immutableSprite = canvas => typeof createImageBitmap === 'function'
-    ? createImageBitmap(canvas, {premultiplyAlpha: 'premultiply'}).catch(() => canvas) : Promise.resolve(canvas);
-  function releaseSprites(items) { for (const sprite of items) sprite?.close?.(); }
+    ? createImageBitmap(canvas, {premultiplyAlpha: 'premultiply'}).then(bitmap => {
+      // ImageBitmap owns its pixels. Release the temporary canvas immediately,
+      // rather than keeping both backing stores until a mobile GC cycle.
+      canvas.width = canvas.height = 0;
+      return bitmap;
+    }, () => canvas) : Promise.resolve(canvas);
   function cacheInnerRingPaths() {
     for (const group of ringSpriteGroups) {
       if (group.rowPaths) continue;
@@ -303,11 +325,11 @@
   let lastMainPaint = '', lastLogoScene;
   let lastFeedPaint = '';
   let sprites = [];
-  let mainSprites = [], mainBorderSprites = [], mainSolidSprites = [];
   let mainRingWidth = 0;
   let mainPatternFadeEnd = 1, mainFillStart = Infinity, mainFillEnd = Infinity;
   let wallpaperData = '', mainWallpaperKey = '', mainWallpaperRequest = 0;
-  let wallpaperRefreshPending = false;
+  let wallpaperRefreshPending = false, wallpaperPreparing = false, wallpaperPrepareCount = 0;
+  let wallpaperFailedKey = '', wallpaperFailures = 0;
   let mainBox;
   let openingScaleFactor=1;
   const rainViewport = document.createElement('span');
@@ -674,7 +696,7 @@
       if(idleMode==='waiting') {
         // The shared eight-second pause begins after the delayed scroll
         // rotations have also reached their starting orientations.
-        const ready=mainSprites.length===layers.length && mainBorderSprites.length===layers.length && sprites.length>0 && outlineReady;
+        const ready=sprites.length>0 && outlineReady;
         if(ready!==startAssetsReady){idleSince=time;startAssetsReady=ready;}
         if(scrollRotationPending || !ready)idleSince=time;
         if(idleSince===undefined)idleSince=time;
@@ -782,12 +804,16 @@
     const sourceGold=border.getAttribute('stroke')||'#c2b594';
     const gold=palette.getPropertyValue('--wallpaper-sand-gold').trim()||sourceGold;
     const cream=palette.getPropertyValue('--page-cream').trim()||'#fdfcfa';
-    const key = [pixels, scale, inkRatio, borderWidth / openingScale, gold, cream,
+    // SVG assets do not depend on the canvas resolution. Ignore sub-pixel
+    // measurement noise so a menu/toolbar change cannot rebuild the artwork.
+    const stable = value => Math.round(value * 10000) / 10000;
+    const key = [stable(pixels), stable(scale), stable(borderWidth / openingScale), gold, cream,
       ...layers.map(layer => layer.scale)].join(':');
     if (key === mainWallpaperKey) return;
-    // Keep drawing with the existing sprites during menu navigation. Encoding
-    // eight wallpaper SVGs at once can block a scroll frame on mobile.
-    if (frameDrivers.size && mainSprites.length) {
+    if (wallpaperFailedKey === key && wallpaperFailures >= 2) return;
+    // Keep the existing vector surfaces while navigating and coalesce resize
+    // bursts into one preparation. Never decode several generations at once.
+    if (wallpaperPreparing || (frameDrivers.size && outlineReady)) {
       wallpaperRefreshPending = true;
       return;
     }
@@ -832,59 +858,33 @@
       svg.querySelector('#hero-paper-pattern').setAttribute('x', (922 - tile) / 2);
       return svg;
     });
-    const wallpaperSources=wallpaperSvgs.map(serialise);
     const opticalSources=wallpaperSvgs.map(svg=>serialiseInk(svg));
     const frontIndex=layers.findIndex(layer=>layer.depth===0);
     // The start artwork paints the banner's pigment with normal alpha
     // compositing. Transmission factors belong only to the scroll layers.
     const startSources={pattern:wallpaperSvgs[frontIndex],outline:borderCopy,fill:solidCopy,strokeWidth:borderWidth};
     const request = ++mainWallpaperRequest;
-    const wallpapers = wallpaperSources.map(() => new Image());
-    const outline = new Image(), solid = new Image();
-    const images = [...wallpapers, outline, solid];
-    let loaded = 0;
-    const rasterise = (image, width, height) => {
-      const canvas = document.createElement('canvas');
-      canvas.width = width; canvas.height = height;
-      const ctx = canvas.getContext('2d'); ctx.imageSmoothingQuality = 'high';
-      ctx.drawImage(image, 0, 0, width, height);
-      return canvas;
-    };
-    const ready = () => {
-      if (request !== mainWallpaperRequest || ++loaded !== images.length) return;
-      // Cache one correctly sized pattern per layer, only on resize/load.
-      // Bound raster sizes and reuse them in every scroll/animation frame.
-      const patterns = wallpapers.map((image, index) => {
-        const width = Math.max(8, Math.min(1536, Math.ceil(922 * scale * layers[index].scale * inkRatio)));
-        return rasterise(image, width, Math.round(width * 1368 / 922));
+    wallpaperPreparing = true; wallpaperPrepareCount++;
+    // Foreground SVG images already contain the complete artwork. The old
+    // eight pattern + eight border + one fill bitmap cache was never drawn:
+    // both renderers always use patternsInOverlay/outlinesInOverlay.
+    prepareOutlineLayers(serialiseInk(borderCopy),request,opticalSources,serialiseInk(solidCopy),startSources)
+      .then(() => { wallpaperFailures = 0; wallpaperFailedKey = ''; })
+      .catch(() => {
+        if (wallpaperFailedKey !== key) { wallpaperFailedKey = key; wallpaperFailures = 0; }
+        wallpaperFailures++;
+        mainWallpaperKey = '';
+        if (wallpaperFailures < 2) wallpaperRefreshPending = true;
+      })
+      .finally(() => {
+        wallpaperPreparing = false;
+        if (wallpaperRefreshPending && !frameDrivers.size) {
+          wallpaperRefreshPending = false;
+          invalidate();
+        }
       });
-      const borders = patterns.map(source => rasterise(outline, source.width, source.height));
-      // All eight solid silhouettes share one cached source at the largest
-      // required resolution; native foreground SVG instances share their URL.
-      const largest=patterns.reduce((a,b)=>a.width>b.width?a:b);
-      const solids=[rasterise(solid,largest.width,largest.height)];
-      Promise.all([...patterns, ...borders, ...solids].map(immutableSprite)).then(prepared => {
-        if (request !== mainWallpaperRequest) { releaseSprites(prepared); return; }
-        const previous = [...mainSprites, ...mainBorderSprites, ...mainSolidSprites];
-        mainSprites = prepared.slice(0, layers.length);
-        mainBorderSprites = prepared.slice(layers.length, layers.length * 2);
-        mainSolidSprites = prepared.slice(layers.length * 2);
-        gpu?.retainSprites(prepared);
-        bannerGpu?.retainSprites([...prepared, ...sprites]);
-        prepareOutlineLayers(serialiseInk(borderCopy),request,opticalSources,serialiseInk(solidCopy),startSources);
-        lastMainPaint = lastFeedPaint = ''; cacheSpriteChoices(); schedule();
-        releaseSprites(previous);
-      });
-    };
-    for (const image of images) {
-      image.addEventListener('load', ready, {once: true});
-      image.addEventListener('error', () => {
-        if (request === mainWallpaperRequest) mainWallpaperKey = '';
-      }, {once: true});
-    }
-    wallpapers.forEach((image, index) => { image.src = wallpaperSources[index]; });
-    outline.src = serialise(borderCopy);solid.src=serialise(solidCopy);
   }
+
   function prepareOutlineLayers(source,request,patternSources,fillSource,startSources) {
     const make=(asset,className)=>{
       const image=document.createElement('img');
@@ -944,7 +944,7 @@
       const element=document.createElement('div');element.className=className;
       element.replaceChildren(...images.filter(Boolean));return element;
     };
-    Promise.all([...mainImages,...bannerImages,...mainPatterns,...bannerPatterns,...mainFills,...bannerFills,...startImages].map(item=>item.ready)).then(()=>{
+    return Promise.all([...mainImages,...bannerImages,...mainPatterns,...bannerPatterns,...mainFills,...bannerFills,...startImages].map(item=>item.ready)).then(()=>{
       if(request!==mainWallpaperRequest)return;
       mainOutlineImages=mainImages.map(item=>item.image);
       bannerOutlineImages=bannerImages.map(item=>item.image);
@@ -962,7 +962,7 @@
         startInkLayer.style.visibility='visible';
       }
       outlineReady=true;lastOutlinePaint=lastMainPaint=lastFeedPaint='';schedule();
-    }).catch(()=>{mainWallpaperKey='';invalidate();});
+    });
   }
   function paintOutlineLayers(scene) {
     if(!outlineReady||!scene||lastOutlinePaint===lastMainPaint)return;
@@ -1021,9 +1021,6 @@
     if(fitInnerTimecodeRings(mainRingWidth*scale)){
       gpu?.resetRingGeometry();bannerGpu?.resetRingGeometry();
       lastMainPaint=lastFeedPaint='';
-    }
-    for (const [index, layer] of layers.entries()) {
-      layer.sprite=mainSprites[index];layer.borderSprite=mainBorderSprites[index];layer.solidSprite=mainSolidSprites[0];
     }
     // GPU point buffers need no CPU paths. The Canvas fallback reuses exact
     // per-row paths, without compositing enormous transparent ring images.
@@ -1171,12 +1168,31 @@
     openingLogoScale,
     createRingScrollMapping,
     subscribe(callbacks) { subscribers.push(callbacks); invalidate(); },
+    get navigationActive() { return frameDrivers.size > 0; },
+    getDiagnostics() {
+      return {
+        navigationActive: frameDrivers.size > 0,
+        wallpaperPreparing, wallpaperPreparations: wallpaperPrepareCount,
+        mainRasterCopies: 0, rainSprites: sprites.length,
+        renderer: logos?.dataset.renderer, bannerRenderer: bannerFeed?.dataset.renderer || 'canvas2d',
+        canvasPixels: [background, logos, bannerFeed].map(canvas => canvas ? canvas.width * canvas.height : 0),
+        rotatingLogos: mainOutlineImages.filter(Boolean).length,
+        timecodeRings: ringBands.length
+      };
+    },
     // Navigation advances first, then all canvases and lights use the same
     // resulting scroll position in this frame (no second animation clock).
     addFrameDriver(callback) {
-      frameDrivers.add(callback);schedule();
+      const first = !frameDrivers.size;
+      frameDrivers.add(callback);
+      if (first) notifySubscribers('navigation', true);
+      schedule();
+      let stopped = false;
       return () => {
+        if (stopped) return;
+        stopped = true;
         frameDrivers.delete(callback);
+        if (!frameDrivers.size) notifySubscribers('navigation', false);
         if (!frameDrivers.size && wallpaperRefreshPending) {
           wallpaperRefreshPending = false;
           invalidate();
@@ -1189,13 +1205,16 @@
     scrollPosition
   };
   function resizeSurface(canvas, context, width, height, ratio) {
-    const w = Math.round(width * ratio);
-    const h = Math.round(height * ratio);
+    const actualRatio = Math.min(ratio, 4096 / Math.max(1, width), 4096 / Math.max(1, height),
+      Math.sqrt(8 * 1024 * 1024 / Math.max(1, width * height)));
+    const round = actualRatio < ratio ? Math.floor : Math.round;
+    const w = Math.max(1, round(width * actualRatio));
+    const h = Math.max(1, round(height * actualRatio));
     if (canvas.width !== w || canvas.height !== h) {
       canvas.width = w;
       canvas.height = h;
       lastBackgroundPaint = '';
-      context.setTransform(ratio, 0, 0, ratio, 0, 0);
+      context.setTransform(actualRatio, 0, 0, actualRatio, 0, 0);
       context.imageSmoothingEnabled = true;
       context.imageSmoothingQuality = 'low';
     }
@@ -1283,7 +1302,7 @@
       mainFillEnd=Math.max(mainFillStart+1,concept.getBoundingClientRect().top+
         scrollPosition()-header.getBoundingClientRect().bottom-conceptGap);
     }
-    if (layoutDirty) subscribers.forEach(item => item.measure?.());
+    if (layoutDirty) notifySubscribers('measure');
     if (openingLogo) {
       // Measure the unrotated layout container, never a rotating SVG's bounds.
       const box = openingStage.getBoundingClientRect();
@@ -1377,8 +1396,7 @@
       motionScroll: reduced.matches ? 0 : scroll, motionProgress: motion};
   }
   function paintCanvas(state, easedProgress, time, resetMotion) {
-    if (!bg || (!ink && !gpu) || !mainBox || !sprites.length || !mainSprites.length ||
-        !mainBorderSprites.length) return;
+    if (!bg || (!ink && !gpu) || !mainBox || !sprites.length) return;
     const {width, height} = state;
     const backgroundKey = `${sceneKey}:${width}:${height}:${surfaceHeight}:${rainTime}`;
     if (backgroundKey !== lastBackgroundPaint) {
@@ -1410,7 +1428,6 @@
     const openingInk=openingLogo && openingCenter ? {
       centerX:openingCenter.x,centerY:openingCenter.y-state.scroll,
       w:w*frontRingLayer.scale,h:h*frontRingLayer.scale,angle:heroIdleAngle,
-      sprite:frontRingLayer.sprite,borderSprite:frontRingLayer.borderSprite
     } : null;
     lastLogoScene={centerX,centerY,w,h,scale,ringDiameter,patternVisibility,fillVisibility,openingInk,
       patternsInOverlay:true,outlinesInOverlay:true};
@@ -1427,39 +1444,14 @@
       ink.clearRect(0, 0, width, surfaceHeight);
       drawLogoLayers(ink,lastLogoScene,width,surfaceHeight);
     }
-    if (!root.classList.contains('canvas-logos-ready')) {
+    if (outlineReady && !root.classList.contains('canvas-logos-ready')) {
       root.classList.add('logo-rain-ready', 'canvas-logos-ready');
     }
   }
   function drawLogoLayers(context,scene,width,surfaceHeight) {
-    const {centerX,centerY,w,h,scale,ringDiameter,patternVisibility,fillVisibility}=scene;
+    // The full-resolution SVG foreground remains in its existing DOM planes.
+    // Canvas draws only the rings, on the same layer and with the same maths.
     drawTimecodeRings(context,scene,width,surfaceHeight,ringPaintOrder);
-    // Draw only the transparent ornament and its outline above the rings.
-    // Every wallpaper gap stays alpha-zero throughout both scroll phases.
-    if(scene.patternsInOverlay&&scene.outlinesInOverlay)return;
-    const wallpaperVisibility=patternVisibility;
-    context.save();context.globalCompositeOperation='multiply';
-    for (const layer of layers) {
-      context.save();
-      context.translate(centerX, centerY);
-      context.rotate(layer.scrollAngle + layer.idleAngle);
-      context.scale(layer.scale, layer.scale);
-      const opacity=mainLayerOpacity(layer,patternVisibility,fillVisibility);
-      if(!scene.patternsInOverlay&&wallpaperVisibility>0){
-        context.globalAlpha=opacity*wallpaperVisibility;
-        context.drawImage(layer.sprite,-w/2,-h/2,w,h);
-      }
-      if(!scene.patternsInOverlay&&fillVisibility>0&&layer.solidSprite){
-        context.globalAlpha=opacity*fillVisibility;
-        context.drawImage(layer.solidSprite,-w/2,-h/2,w,h);
-      }
-      if(!scene.outlinesInOverlay){
-        context.globalAlpha=opacity;
-        context.drawImage(layer.borderSprite,-w/2,-h/2,w,h);
-      }
-      context.restore();
-    }
-    context.restore();
   }
   function drawTimecodeRings(context,scene,width,surfaceHeight,rings) {
     const {centerX,centerY,ringDiameter,patternVisibility,fillVisibility}=scene;
@@ -1573,7 +1565,14 @@
       lastWidth = width;
       lastHeight = height;
     }
-    for (const driver of [...frameDrivers]) driver(time);
+    for (const driver of [...frameDrivers]) {
+      try { driver(time); }
+      catch (error) {
+        frameDrivers.delete(driver);
+        if (!frameDrivers.size) notifySubscribers('navigation', false);
+        console.warn('Eight&Eight: navigation driver released', error);
+      }
+    }
     captureNativeStartScroll();
     syncSurfacePosition(scrollPosition());
     const state = field(width, height, Math.max(0, scrollPosition()));
@@ -1588,7 +1587,7 @@
     syncScrollInterception();
     const subscriberState = `${width}:${height}:${state.scroll}:${state.progress}:${state.motionProgress}`;
     if (geometryDirty || subscriberState !== lastSubscriberState) {
-      subscribers.forEach(item => item.paint?.(state));
+      notifySubscribers('paint', state);
       lastSubscriberState = subscriberState;
     }
     if (startScrollReturn || (!reduced.matches && (state.scroll <= .5 || heroSpeed > 0)) || handoffActive || frameDrivers.size || logoAnimating || visualLogoMoving || scrollRotationPending || (!reduced.matches && rainScrollOrigin === null && rain.length && sprites.length)) schedule();
@@ -1608,7 +1607,8 @@
     const canvas=document.createElement('canvas');
     canvas.width=wallpaperImage.naturalWidth;canvas.height=wallpaperImage.naturalHeight;
     canvas.getContext('2d').drawImage(wallpaperImage,0,0);
-    wallpaperData=canvas.toDataURL('image/png');
+    try { wallpaperData=canvas.toDataURL('image/png'); }
+    finally { canvas.width=canvas.height=0; }
     invalidate();
   },{once:true});
   wallpaperImage.src='wallpaper-ornament-mask-v45.png';
@@ -1681,7 +1681,11 @@
   addEventListener('load', invalidate, {once: true});
   addEventListener('pageshow', invalidate, {passive: true});
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) pausedAt = performance.now();
+    if (document.hidden) {
+      pausedAt = performance.now();
+      if (raf) cancelAnimationFrame(raf);
+      raf = 0;
+    }
     else if (pausedAt !== null) {
       pausedDuration += performance.now()-pausedAt;
       pausedAt = null;

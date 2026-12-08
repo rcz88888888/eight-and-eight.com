@@ -106,6 +106,13 @@
     let pointBuffers = new WeakMap();
     const ringBufferHandles = new Set();
     let width = 1, height = 1, ratio = 1, checkDraw = true;
+    let disposed = false, lostFrame = 0;
+    const maxSide = gl.getParameter(gl.MAX_RENDERBUFFER_SIZE) || 4096;
+    const maxPixels = 8 * 1024 * 1024;
+    function checkAllocation() {
+      if (gl.isContextLost() || gl.getError() !== gl.NO_ERROR)
+        throw new Error('Graphics allocation unavailable');
+    }
     function compile(type, code) {
       const shader = gl.createShader(type);
       gl.shaderSource(shader, shaderLanguage(code,type===gl.VERTEX_SHADER,webgl2)); gl.compileShader(shader);
@@ -130,8 +137,10 @@
     }
     function buffer(data) {
       const handle = gl.createBuffer(); buffers.push(handle);
+      if (!handle) throw new Error('Graphics buffer unavailable');
       gl.bindBuffer(gl.ARRAY_BUFFER, handle);
       gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+      checkAllocation();
       return handle;
     }
     let images, points, quad;
@@ -154,12 +163,14 @@
       let handle = textures.get(image);
       if (handle) return handle;
       handle = gl.createTexture(); textures.set(image, handle);
+      if (!handle) throw new Error('Graphics texture unavailable');
       gl.bindTexture(gl.TEXTURE_2D, handle);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image);
+      checkAllocation();
       return handle;
     }
     function ringBuffer(group, rows, innerRadius, outerRadius) {
@@ -228,7 +239,13 @@
       gl.uniform1f(images.u_opacity, opacity);
       gl.drawArrays(gl.TRIANGLES, 0, 6);
     }
-    const lost = event => { event.preventDefault(); requestAnimationFrame(onLost); };
+    const lost = event => {
+      event.preventDefault();
+      if (!disposed && !lostFrame) lostFrame = requestAnimationFrame(() => {
+        lostFrame = 0;
+        if (!disposed) onLost();
+      });
+    };
     canvas.addEventListener('webglcontextlost', lost);
     canvas.dataset.renderer = 'webgl';
     canvas.dataset.webglVersion = webgl2?'2':'1';
@@ -236,8 +253,11 @@
     return {
       canvas,
       resize(nextWidth, nextHeight, nextRatio) {
-        width = nextWidth; height = nextHeight; ratio = nextRatio;
-        const w = Math.round(width * ratio), h = Math.round(height * ratio);
+        width = Math.max(1, nextWidth); height = Math.max(1, nextHeight);
+        ratio = Math.min(nextRatio, maxSide / width, maxSide / height,
+          Math.sqrt(maxPixels / (width * height)));
+        const round = ratio < nextRatio ? Math.floor : Math.round;
+        const w = Math.max(1, round(width * ratio)), h = Math.max(1, round(height * ratio));
         if (canvas.width !== w || canvas.height !== h) {
           canvas.width = w; canvas.height = h;
           gl.viewport(0,0,w,h); checkDraw = true;
@@ -256,9 +276,10 @@
           if(index>=0)buffers.splice(index,1);
         }
         ringBufferHandles.clear();pointBuffers=new WeakMap();
+        checkDraw = true;
       },
       draw(scene, layers, rings, opacityFor, ringOpacity, geometry, rain) {
-        if (gl.isContextLost()) return false;
+        if (disposed || gl.isContextLost()) return false;
         gl.clear(gl.COLOR_BUFFER_BIT);
         gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
         drawRings(rings, scene, ringOpacity, geometry);
@@ -297,12 +318,18 @@
         return true;
       },
       dispose() {
+        if (disposed) return;
+        disposed = true;
+        if (lostFrame) cancelAnimationFrame(lostFrame);
+        lostFrame = 0;
         canvas.removeEventListener('webglcontextlost', lost);
         for (const handle of textures.values()) gl.deleteTexture(handle);
         for (const handle of buffers) gl.deleteBuffer(handle);
         for (const handle of programs) gl.deleteProgram(handle);
         textures.clear();
+        ringBufferHandles.clear(); buffers.length = programs.length = 0;
         if (!gl.isContextLost()) gl.getExtension('WEBGL_lose_context')?.loseContext();
+        canvas.width = canvas.height = 1;
       }
     };
   }

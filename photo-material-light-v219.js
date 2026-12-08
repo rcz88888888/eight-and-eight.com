@@ -17,6 +17,7 @@
     `${100 * (gutter + Math.floor(index / 2) * tileHeight) / (2 * tileHeight - height)}%`);
   let headerHeight = 0;
   let lastState = {scroll: window.scrollY, height: innerHeight};
+  let nearbyObserver;
   const items = [...document.querySelectorAll('figure[data-photo-light-atlas]')].map(figure => {
     const base = figure.querySelector('img');
     const surface = document.createElement('div');
@@ -53,6 +54,7 @@
       // Duplicated gutters prevent neighbouring fields bleeding at corners.
       item.surface.style.setProperty('--photo-light-atlas', `url("${item.figure.dataset.photoLightAtlas}")`);
       item.ready = true; item.progress = NaN;
+      nearbyObserver?.unobserve(item.figure);
       item.figure.dataset.lightRenderer = 'material-fields';
       engine.requestPaint();
     } catch {
@@ -65,11 +67,17 @@
   const idle = callback => 'requestIdleCallback' in window
     ? requestIdleCallback(callback, {timeout: 1800}) : setTimeout(callback, 32);
   function pumpPreparation() {
-    if (preparing || !queued.size || reduced.matches) return;
+    if (preparing || !queued.size || reduced.matches || engine.navigationActive || document.hidden) return;
     preparing = true;
     idle(async () => {
-      const item = queued.values().next().value; queued.delete(item);
-      await prepare(item); preparing = false; pumpPreparation();
+      if (engine.navigationActive || document.hidden) { preparing = false; return; }
+      // Scrolling can remove the last offscreen item before this idle task
+      // runs. An empty queue is normal, not a failed image preparation.
+      const item = queued.values().next().value;
+      if (!item) { preparing = false; return; }
+      queued.delete(item);
+      try { await prepare(item); }
+      finally { preparing = false; pumpPreparation(); }
     });
   }
   function queuePreparation(item) {
@@ -110,19 +118,19 @@
     }
     paint({scroll, height: innerHeight});
   }
-  engine.subscribe({measure, paint});
+  engine.subscribe({measure, paint, navigation(active) { if (!active) pumpPreparation(); }});
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) pumpPreparation(); });
   // Prepare full-resolution light fields near the viewport, rather than
   // decoding every large atlas during the opening animation.
   if ('IntersectionObserver' in window) {
-    const nearby = new IntersectionObserver(entries => {
+    nearbyObserver = new IntersectionObserver(entries => {
       for (const entry of entries) {
-        if (!entry.isIntersecting) continue;
         const item = items.find(item => item.figure === entry.target);
-        queuePreparation(item);
-        nearby.unobserve(entry.target);
+        if (entry.isIntersecting) queuePreparation(item);
+        else queued.delete(item);
       }
     }, {rootMargin: '100% 0px'});
-    for (const item of items) nearby.observe(item.figure);
+    for (const item of items) nearbyObserver.observe(item.figure);
   } else for (const item of items) queuePreparation(item);
   reduced.addEventListener('change', () => {
     for (const item of items) { item.progress = NaN; queuePreparation(item); }

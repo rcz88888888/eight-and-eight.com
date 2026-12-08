@@ -60,14 +60,17 @@
 
   const cancel = () => {
     if (!active) return;
-    if(active.frame)cancelAnimationFrame(active.frame);
-    active.stopDriver?.();
-    if (active.previousBehavior) {
-      root.style.setProperty('scroll-behavior', active.previousBehavior, active.previousPriority);
+    const session = active;
+    active = null;
+    if(session.frame)cancelAnimationFrame(session.frame);
+    clearTimeout(session.watchdog);
+    session.stopDriver?.();
+    document.documentElement.dataset.menuNavigation = 'idle';
+    if (session.previousBehavior) {
+      root.style.setProperty('scroll-behavior', session.previousBehavior, session.previousPriority);
     } else {
       root.style.removeProperty('scroll-behavior');
     }
-    active = null;
   };
 
   const destinationFor = target => {
@@ -82,14 +85,17 @@
   };
 
   const finish = (target, hash) => {
-    if (window.location.hash !== hash) window.history.pushState(null, '', hash);
-    const hadTabindex = target.hasAttribute('tabindex');
-    if (!hadTabindex) target.setAttribute('tabindex', '-1');
-    // Focus the destination for navigation without outlining its entire panel.
-    target.setAttribute('data-navigation-destination', '');
-    target.focus({ preventScroll: true });
-    if (!hadTabindex) target.addEventListener('blur', () => target.removeAttribute('tabindex'), { once: true });
-    cancel();
+    try {
+      // History/focus restrictions must not strand the animation driver.
+      try {
+        if (window.location.hash !== hash) window.history.pushState(null, '', hash);
+      } catch { /* The destination remains usable without a history entry. */ }
+      const hadTabindex = target.hasAttribute('tabindex');
+      if (!hadTabindex) target.setAttribute('tabindex', '-1');
+      target.setAttribute('data-navigation-destination', '');
+      try { target.focus({ preventScroll: true }); } catch { /* Optional focus. */ }
+      if (!hadTabindex) target.addEventListener('blur', () => target.removeAttribute('tabindex'), { once: true });
+    } finally { cancel(); }
   };
 
   // All in-page navigation: menu entries, the header wordmark and Back to top.
@@ -107,12 +113,15 @@
       toggle?.setAttribute('aria-label', 'Open navigation');
       active = {
         frame: 0,
+        startedAt: performance.now(),
+        lastStepAt: performance.now(),
         previousBehavior: root.style.getPropertyValue('scroll-behavior'),
         previousPriority: root.style.getPropertyPriority('scroll-behavior')
       };
       // Avoid the browser applying a second easing to every animation frame.
       root.style.setProperty('scroll-behavior', 'auto', 'important');
       const session = active;
+      document.documentElement.dataset.menuNavigation = 'active';
       let lastFrameTime;
       let elapsed = 0;
       let velocity = 0;
@@ -120,7 +129,7 @@
       let trip;
       const engine = window.EightEightEffects;
       let mapping;
-      const step = now => {
+      const advance = now => {
         if (active !== session) return;
         // After a delayed frame, continue with a short step so the page
         // cannot skip a visible part of the route to catch up with the clock.
@@ -162,8 +171,41 @@
           if (!session.stopDriver) session.frame = requestAnimationFrame(step);
         }
       };
+      const step = now => {
+        if (active !== session) return;
+        session.lastStepAt = performance.now();
+        try {
+          // A moving lazy-load anchor or sustained overload must not trap a
+          // navigation indefinitely. Normal trips retain their exact timing.
+          if (session.lastStepAt - session.startedAt > 30000) {
+            scrollTo({top: destinationFor(target), behavior: 'instant'});
+            finish(target, hash);
+          } else advance(now);
+        } catch (error) {
+          console.warn('Eight&Eight: completing navigation without graphics', error);
+          try {
+            scrollTo({top: destinationFor(target), behavior: 'instant'});
+            finish(target, hash);
+          } finally { cancel(); }
+        }
+      };
+      const watch = () => {
+        if (active !== session) return;
+        if (document.hidden) { cancel(); return; }
+        // Keep links working if the graphics frame clock stops after a driver
+        // or GPU fault. Use one scheduler at a time; never reload the page.
+        if (session.stopDriver && performance.now() - session.lastStepAt > 1500) {
+          const stop = session.stopDriver;
+          session.stopDriver = null;
+          stop();
+          lastFrameTime = undefined;
+          session.frame = requestAnimationFrame(step);
+        }
+        session.watchdog = setTimeout(watch, 1000);
+      };
       if(engine?.addFrameDriver)session.stopDriver=engine.addFrameDriver(step);
       else session.frame=requestAnimationFrame(step);
+      session.watchdog = setTimeout(watch, 1000);
     });
   });
 
@@ -174,5 +216,9 @@
   window.addEventListener('keydown', event => {
     if (event.target?.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(event.target?.tagName || '')) return;
     if (['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' ', 'Escape'].includes(event.key)) cancel();
+  });
+  window.addEventListener('pagehide', cancel, {passive: true});
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) cancel();
   });
 })();
