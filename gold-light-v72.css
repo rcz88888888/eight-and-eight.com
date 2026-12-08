@@ -727,6 +727,20 @@ html.ios-document-animation .ios-animation-document-layer > .main-logo-start-ink
 }
 .main-logo-canvas,
 .banner-logo-feed { mix-blend-mode: normal; }
+/* Rings stay on their original plane: above the rain, below the logo ink.
+   No coverage mask may suppress the ring canvas, including on iOS. */
+.main-logo-canvas,
+.banner-logo-feed {
+  -webkit-mask-image: none;
+  mask-image: none;
+}
+/* Resolve the existing multiply between logo planes inside the foreground.
+   Composite that finished transparent group over the rings in drawing order,
+   rather than multiplying the entire group with the ring dots underneath. */
+.main-logo-outline-layer {
+  isolation: isolate;
+  mix-blend-mode: normal;
+}
 /* Keep the calibrated reference ground inside the iOS paint-containment
    group, so its multiply factors resolve against the same original cream. */
 .ios-animation-document-layer { background: var(--page-cream, #fdfcfa); }
