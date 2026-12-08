@@ -523,34 +523,12 @@ html, body { background:var(--page-cream, #fdfcfa) !important; color-scheme:only
   .animation-surface-reference { height: 100lvh; }
 }
 body > .background-layers,
-body > .main-logo-canvas,
-.logo-animation-stack > .background-layers,
-.logo-animation-stack > .main-logo-canvas {
+body > .main-logo-canvas {
   top: 0;
   left: 0;
   right: auto;
   bottom: auto;
   max-height: none;
-}
-
-/* A shared isolated stack fixes the ordering on desktop and iOS alike. */
-.logo-animation-stack {
-  position: fixed;
-  inset: 0;
-  z-index: 1;
-  isolation: isolate;
-  pointer-events: none;
-  background: var(--page-cream, #fdfcfa);
-}
-.logo-animation-stack > .background-layers { z-index: 0; }
-.logo-animation-stack > .main-logo-canvas { z-index: 1; }
-.logo-animation-stack > .main-logo-outline-layer { z-index: 2; }
-.logo-animation-stack > .main-logo-start-ink-layer { z-index: 3; }
-.logo-animation-stack.ios-animation-document-layer {
-  position: absolute;
-  inset: auto;
-  top: 0;
-  left: 0;
 }
 
 /* iOS: paint as document content rather than a toolbar-clipped fixed layer. */
@@ -749,24 +727,6 @@ html.ios-document-animation .ios-animation-document-layer > .main-logo-start-ink
 }
 .main-logo-canvas,
 .banner-logo-feed { mix-blend-mode: normal; }
-/* Both ring outputs share one inverse ink mask. Painted logo pixels hide
-   the dots, while every unprinted wallpaper gap remains fully open. */
-.main-logo-canvas,
-.banner-logo-feed {
-  -webkit-mask-image: var(--timecode-depth-mask);
-  mask-image: var(--timecode-depth-mask);
-  -webkit-mask-repeat: no-repeat;
-  mask-repeat: no-repeat;
-  mask-mode: luminance;
-}
-.banner-content-mask > .banner-logo-feed { z-index: 0; }
-.timecode-depth-definitions {
-  position: absolute;
-  width: 0;
-  height: 0;
-  overflow: hidden;
-  pointer-events: none;
-}
 /* Keep the calibrated reference ground inside the iOS paint-containment
    group, so its multiply factors resolve against the same original cream. */
 .ios-animation-document-layer { background: var(--page-cream, #fdfcfa); }
